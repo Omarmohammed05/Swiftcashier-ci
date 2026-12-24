@@ -25,7 +25,7 @@ env:
 jobs:
   macos:
     name: macOS dmg
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - name: سحب الكود من الريبو الخاص
         uses: actions/checkout@v4
