@@ -14,6 +14,11 @@ on:
 permissions:
   contents: write
 
+# نضمن إن في بناء واحد بس شغال في نفس الوقت (رجّالات ماك بتزحم بسرعة)
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   SOURCE_REPO: Omarmohammed05/swiftcashier
 
