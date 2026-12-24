@@ -1,0 +1,122 @@
+name: build
+
+# البناء بيشتغل من ريبو الـ CI (swiftcashier-ci) ويسحب الكود من الريبو الخاص (swiftcashier).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'اسم النسخة (مثال: v1.0.0)'
+        required: false
+        default: 'v1.0.0'
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  SOURCE_REPO: Omarmohammed05/swiftcashier
+
+jobs:
+  macos:
+    name: macOS dmg
+    runs-on: macos-latest
+    steps:
+      - name: سحب الكود من الريبو الخاص
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          path: src
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: التبعيات
+        working-directory: src
+        run: flutter pub get
+
+      - name: الاختبارات
+        working-directory: src
+        run: flutter test
+
+      - name: بناء macOS
+        working-directory: src
+        run: flutter build macos --release
+
+      - name: تجهيز dmg (HFS+ مسطح — يفتح على كل إصدارات macOS)
+        working-directory: src
+        run: |
+          set -e
+          APP="build/macos/Build/Products/Release/swift_cashier.app"
+          test -d "$APP"
+          mkdir -p dist
+          hdiutil create -volname "Swift Cashier" -srcfolder "$APP" -ov -format UDZO -fs HFS+ dist/SwiftCashier-macOS.dmg
+          hdiutil verify dist/SwiftCashier-macOS.dmg
+          ditto -c -k --sequesterRsrc --keepParent "$APP" dist/SwiftCashier-macOS.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SwiftCashier-macOS
+          path: |
+            src/dist/SwiftCashier-macOS.dmg
+            src/dist/SwiftCashier-macOS.zip
+          if-no-files-found: error
+
+  windows:
+    name: Windows exe
+    runs-on: windows-latest
+    steps:
+      - name: سحب الكود من الريبو الخاص
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          path: src
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: التبعيات
+        working-directory: src
+        run: flutter pub get
+
+      - name: بناء Windows
+        working-directory: src
+        run: flutter build windows --release
+
+      - name: تجهيز الملف المضغوط
+        working-directory: src
+        shell: pwsh
+        run: |
+          $rel = "build\windows\x64\runner\Release"
+          if (-not (Test-Path $rel)) { throw "مفيش مخرجات بناء" }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path "$rel\*" -DestinationPath "dist\SwiftCashier-Windows.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SwiftCashier-Windows
+          path: src/dist/SwiftCashier-Windows.zip
+          if-no-files-found: error
+
+  release:
+    name: نشر النسخة
+    needs: [macos, windows]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: Swift Cashier ${{ github.event.inputs.tag || github.ref_name }}
+          files: |
+            dist/**/*.dmg
+            dist/**/*.zip
